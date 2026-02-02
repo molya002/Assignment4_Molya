@@ -1,0 +1,81 @@
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpExchange;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.sql.*;
+
+public class ZooAPI {
+
+    public static void main(String[] args) throws IOException {
+
+        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+
+        server.createContext("/animals", new AnimalHandler());
+        server.createContext("/zones", new ZoneHandler());
+
+        server.setExecutor(null);
+        System.out.println("Zoo сервері іске қосылды!");
+        System.out.println("http://localhost:8080/animals");
+        System.out.println("http://localhost:8080/zones");
+        server.start();
+    }
+
+    static class AnimalHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            sendJsonResponse(exchange, "SELECT * FROM animal", "animal");
+        }
+    }
+
+    static class ZoneHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            sendJsonResponse(exchange, "SELECT * FROM zone", "zone");
+        }
+    }
+
+    private static void sendJsonResponse(HttpExchange exchange, String query, String table) throws IOException {
+        StringBuilder json = new StringBuilder("[");
+
+        try (Connection conn = DBConnection.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(query)) {
+
+            while (rs.next()) {
+                if (table.equals("animal")) {
+                    json.append(String.format(
+                        "{\"id\":%d, \"name\":\"%s\", \"species\":\"%s\"}",
+                        rs.getInt("id"),
+                        rs.getString("name"),
+                        rs.getString("species")
+                    ));
+                } else {
+                    json.append(String.format(
+                        "{\"id\":%d, \"zone_name\":\"%s\", \"capacity\":%d}",
+                        rs.getInt("id"),
+                        rs.getString("zone_name"),
+                        rs.getInt("capacity")
+                    ));
+                }
+                if (!rs.isLast()) json.append(",");
+            }
+
+            json.append("]");
+            byte[] response = json.toString().getBytes();
+
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            OutputStream os = exchange.getResponseBody();
+            os.write(response);
+            os.close();
+
+        } catch (Exception e) {
+            String error = "{\"error\":\"" + e.getMessage() + "\"}";
+            exchange.sendResponseHeaders(500, error.length());
+            exchange.getResponseBody().write(error.getBytes());
+            exchange.getResponseBody().close();
+        }
+    }
+}
